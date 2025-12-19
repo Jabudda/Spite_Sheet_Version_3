@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Excel → Smartsheet Uploader (v2)</title>
+  <script src="https://cdn.sheetjs.com/xlsx-0.19.3/package/dist/xlsx.full.min.js"></script>
+  <style>
+    :root { --brand:#4a86e8; --bg:#f5f5f5; --ink:#333; --error:#a94442; --ok:#3c763d }
+    body{font-family: ui-sans-serif,system-ui,Segoe UI,Roboto,Helvetica,Arial;max-width:1100px;margin:0 auto;padding:24px;background:var(--bg);color:var(--ink)}
+    .card{background:#fff;border-radius:12px;padding:22px;box-shadow:0 2px 12px rgba(0,0,0,.08);}
+    h1{color:var(--brand);margin:6px 0 18px}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+    .form-group{margin-bottom:14px}
+    label{display:block;margin-bottom:6px;font-weight:600}
+    input[type="file"], input[type="text"], input[type="password"], select{width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;box-sizing:border-box}
+    .row{display:flex;gap:10px;align-items:center}
+    button{background:var(--brand);color:#fff;border:none;padding:12px 16px;border-radius:10px;cursor:pointer;font-weight:700}
+    button[disabled]{background:#c7c7c7;cursor:not-allowed}
+    .muted{color:#666;font-size:.9em}
+    .preview{margin-top:18px;overflow:auto;max-height:360px;border:1px solid #e5e5e5;border-radius:10px;padding:10px;background:#fafafa}
+    table{width:100%;border-collapse:collapse}
+    th,td{border:1px solid #e5e5e5;padding:6px 8px;text-align:left;font-size:12.5px}
+    th{background:#f2f6ff}
+    .status{margin-top:14px;padding:12px;border-radius:10px;display:none}
+    .status.ok{background:#e6f6ea;border:1px solid #bfe5c7;color:var(--ok)}
+    .status.err{background:#fdeaea;border:1px solid #f2c0c0;color:var(--error)}
+    .pill{display:inline-block;padding:4px 8px;border-radius:999px;background:#eef4ff;color:#2d4ea2;font-size:12px;margin-right:6px}
+    .map-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .progress{height:14px;background:#eee;border-radius:999px;overflow:hidden}
+    .bar{height:100%;width:0;background:var(--brand);transition:width .2s}
+    .danger{color:#b01515}
+    details{background:#f7fbff;border:1px solid #dbe9ff;border-radius:10px;padding:8px 12px}
+    .tip{background:#fff7e6;border:1px solid #ffe1a6;border-radius:10px;padding:10px}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Excel → Smartsheet Uploader <span class="pill">Spite‑Sheet v2</span></h1>
+    <p class="muted">Upload Excel file and map columns. Serenity now, data later. 🙂</p>
+
+    <div class="grid">
+      <div>
+        <div class="form-group">
+          <label for="excel-file">Excel File</label>
+          <input type="file" id="excel-file" accept=".xlsx,.xls" />
+        </div>
+        <div class="form-group row">
+          <div style="flex:1">
+            <label for="api-token">Smartsheet API Token</label>
+            <input type="password" id="api-token" placeholder="API token" autocomplete="off" />
+          </div>
+          <button id="toggle-token" aria-pressed="false" title="Show / hide token" style="height:42px;margin-top:22px">Show</button>
+        </div>
+        <div class="form-group">
+          <label for="sheet-id">Destination Sheet ID</label>
+          <input type="text" id="sheet-id" placeholder="e.g. 1234567890123456" />
+        </div>
+        <div class="form-group">
+          <label>Options</label>
+          <div class="row">
+            <label class="row" style="gap:6px"><input type="checkbox" id="header-row" checked /> First row contains headers</label>
+            <label class="row" style="gap:6px"><input type="checkbox" id="trim-values" checked /> Trim whitespace</label>
+            <label class="row" style="gap:6px"><input type="checkbox" id="skip-blank-rows" checked /> Skip blank rows</label>
+          </div>
+        </div>
+        <div class="row">
+          <button id="analyze-btn" disabled>Analyze & Build Mapping</button>
+          <button id="validate-btn" disabled>Dry‑Run Validate</button>
+          <button id="upload-btn" disabled>Upload to Smartsheet</button>
+        </div>
+        <div class="form-group" style="margin-top:10px">
+          <div class="progress" aria-hidden="true"><div id="progbar" class="bar"></div></div>
+          <div class="muted" id="progtext"></div>
+        </div>
+      </div>
+      <div>
+        <div class="tip" style="margin-bottom:12px">
+          <strong>Security heads‑up:</strong> This page calls Smartsheet directly from your browser. Your API token never leaves your machine.
+        </div>
+        <details style="margin-bottom:12px">
+          <summary><strong>How to find your Smartsheet Sheet ID</strong></summary>
+          <ul>
+            <li>Open your sheet in Smartsheet in your web browser.</li>
+            <li>Look at the URL in your browser’s address bar. It will look like:<br>
+              <span class="muted">https://app.smartsheet.com/sheets/<b>SHEET_ID</b></span>
+            </li>
+            <li>The long number after <b>/sheets/</b> is your Sheet ID. Copy and paste it into the <b>Destination Sheet ID</b> field above.</li>
+          </ul>
+        </details>
+        <details style="margin-bottom:12px">
+          <summary><strong>Where to get your Smartsheet API Token</strong></summary>
+          <ul>
+            <li>Log in to Smartsheet and click your profile icon (top right).</li>
+            <li>Select <b>Apps & Integrations</b> &rarr; <b>API Access</b>.</li>
+            <li>Click <b>Generate new access token</b> and copy the token shown.</li>
+            <li>Paste it into the <b>Smartsheet API Token</b> field above.</li>
+          </ul>
+        </details>
+        <details>
+          <summary><strong>Tips for a successful upload</strong></summary>
+          <ul>
+            <li>Make sure your Excel headers match the Smartsheet column names for auto-mapping.</li>
+            <li>Check that your API token has permission to edit the destination sheet.</li>
+            <li>Use the <b>Analyze & Build Mapping</b> button to review and adjust column mapping before uploading.</li>
+            <li>Use <b>Dry‑Run Validate</b> to check for data issues before uploading.</li>
+            <li>If you see errors, read the status message for details and guidance.</li>
+          </ul>
+        </details>
+        </div>
+        <details>
+          <summary><strong>How column mapping works</strong></summary>
+          <ul>
+            <li>Read Smartsheet columns (title + type) and your Excel headers.</li>
+            <li>Try case‑insensitive exact matches, then offer manual mapping.</li>
+            <li>Type‑aware coercion for Date, Number, Checkbox, Picklist, Contact.</li>
+          </ul>
+        </details>
+      </div>
+    </div>
+
+    <div id="mapping" style="margin-top:18px;display:none">
+      <h3>Column Mapping</h3>
+      <p class="muted">Map <em>Excel headers</em> (left) to <em>Smartsheet columns</em> (right). Unmapped columns will be ignored.</p>
+      <div style="margin-bottom:10px;display:flex;gap:10px">
+        <button id="save-mapping-btn" type="button">Save Mapping Preset</button>
+        <button id="load-mapping-btn" type="button">Load Mapping Preset</button>
+      </div>
+      <div id="map-grid" class="map-grid"></div>
+    </div>
+
+    <div id="preview" class="preview" style="display:none">
+      <h3>Data Preview (first 5 rows)</h3>
+      <div id="preview-table"></div>
+    </div>
+
+    <div id="status" class="status"></div>
+  </div>
+
+  <script>
+    // === State ===
+    const S = { wb:null, ws:null, rows:[], headers:[], map:{}, columns:[], sheetMeta:null };
+
+    // === Elements ===
+    const el = id=>document.getElementById(id);
+    const fileInput = el('excel-file');
+    const apiTokenInput = el('api-token');
+    const sheetIdInput = el('sheet-id');
+    const headerRowChk = el('header-row');
+    const trimValuesChk = el('trim-values');
+    const skipBlankRowsChk = el('skip-blank-rows');
+
+    const analyzeBtn = el('analyze-btn');
+    const validateBtn = el('validate-btn');
+    const uploadBtn = el('upload-btn');
+    const toggleTokenBtn = el('toggle-token');
+
+    const mappingDiv = el('mapping');
+    const mapGrid = el('map-grid');
+    const previewDiv = el('preview');
+    const previewTable = el('preview-table');
+    const statusDiv = el('status');
+    const progbar = el('progbar');
+    const progtext = el('progtext');
+
+    function setStatus(type, msg){
+      statusDiv.className = 'status ' + (type==='ok'?'ok':'err');
+      statusDiv.textContent = msg;
+      statusDiv.style.display = 'block';
+    }
+
+    function clearStatus(){ statusDiv.style.display='none'; statusDiv.textContent=''; }
+
+    function canAnalyze(){
+      return fileInput.files && fileInput.files[0] && apiTokenInput.value && sheetIdInput.value;
+    }
+
+    function canValidateOrUpload(){
+      return S.rows.length>0 && Object.values(S.map).some(v=>v!=='' && v!=null);
+    }
+
+    function updateButtons(){
+      analyzeBtn.disabled = !canAnalyze();
+      validateBtn.disabled = !canValidateOrUpload();
+      uploadBtn.disabled = !canValidateOrUpload();
+    }
+
+    [fileInput, apiTokenInput, sheetIdInput].forEach(x=>x.addEventListener('input', updateButtons));
+
+    toggleTokenBtn.addEventListener('click', ()=>{
+      const isPwd = apiTokenInput.type === 'password';
+      apiTokenInput.type = isPwd ? 'text' : 'password';
+      toggleTokenBtn.textContent = isPwd ? 'Hide' : 'Show';
+      toggleTokenBtn.setAttribute('aria-pressed', String(isPwd));
+    });
+
+    // === Excel ingest ===
+    fileInput.addEventListener('change', async (e)=>{
+      clearStatus(); S.wb=S.ws=null; S.rows=[]; S.headers=[]; previewTable.innerHTML=''; previewDiv.style.display='none';
+      const file = e.target.files[0]; if(!file) return;
+      const buf = await file.arrayBuffer();
+      S.wb = XLSX.read(new Uint8Array(buf), {type:'array'});
+      const name = S.wb.SheetNames[0];
+      S.ws = S.wb.Sheets[name];
+      const arr = XLSX.utils.sheet_to_json(S.ws, {header:1, raw:false});
+      if(!arr || arr.length===0){ setStatus('err','No data found in the first sheet.'); return; }
+      if(headerRowChk.checked){
+        S.headers = (arr[0]||[]).map(h=>String(h||'').trim());
+        S.rows = arr.slice(1);
+      } else {
+        const maxLen = Math.max(...arr.map(r=>r.length));
+        S.headers = Array.from({length:maxLen}, (_,i)=>`Col ${i+1}`);
+        S.rows = arr;
+      }
+      buildPreview();
+      updateButtons();
+    });
+
+    headerRowChk.addEventListener('change', ()=>{
+      // Re-parse quickly without reloading file
+      if(!S.ws) return;
+      const arr = XLSX.utils.sheet_to_json(S.ws, {header:1, raw:false});
+      if(headerRowChk.checked){
+        S.headers = (arr[0]||[]).map(h=>String(h||'').trim());
+        S.rows = arr.slice(1);
+      } else {
+        const maxLen = Math.max(...arr.map(r=>r.length));
+        S.headers = Array.from({length:maxLen}, (_,i)=>`Col ${i+1}`);
+        S.rows = arr;
+      }
+      buildPreview();
+      updateButtons();
+    });
+
+    function buildPreview(){
+      previewDiv.style.display='block';
+      let html = '<table><thead><tr>' + S.headers.map(h=>`<th>${esc(h)}</th>`).join('') + '</tr></thead><tbody>';
+      const count = Math.min(5, S.rows.length);
+      for(let i=0;i<count;i++){
+        const r=S.rows[i]||[];
+        html += '<tr>' + S.headers.map((_,c)=>`<td>${esc(r[c]??'')}</td>`).join('') + '</tr>';
+      }
+      html += '</tbody></table>';
+      previewTable.innerHTML = html;
+    }
+
+    // === Analyze & mapping ===
+    analyzeBtn.addEventListener('click', async ()=>{
+      clearStatus();
+      if(!canAnalyze()) return;
+      try{
+        const meta = await getSheetMeta();
+        S.sheetMeta = meta;
+        S.columns = meta.columns || [];
+        autoMap();
+        renderMapping();
+        setStatus('ok', `Loaded sheet “${meta.name}” with ${S.columns.length} columns.`);
+        validateBtn.disabled = !canValidateOrUpload();
+        uploadBtn.disabled = !canValidateOrUpload();
+      }catch(err){ setStatus('err', extractErr(err)); }
+    });
+
+    function autoMap(){
+      S.map = {}; // excelIndex -> smartsheetColumnId
+      const byTitle = Object.fromEntries(S.columns.map(c=>[c.title.toLowerCase().trim(), c.id]));
+      S.headers.forEach((h,i)=>{
+        const id = byTitle[String(h||'').toLowerCase().trim()];
+        if(id) S.map[i]=id; else S.map[i]=""; // empty means unmapped
+      });
+    }
+
+    function renderMapping(){
+      mappingDiv.style.display='block';
+      const opts = ['<option value="">— ignore —</option>']
+        .concat(S.columns.map(c=>`<option value="${c.id}">${esc(c.title)} (${c.type})</option>`));
+      mapGrid.innerHTML = S.headers.map((h,i)=>{
+        const select = `<select data-i="${i}">${opts.join('')}</select>`;
+        return `<div class="row"><input type="text" value="${esc(h)}" disabled style="flex:1"/><div style="flex:1">${select}</div></div>`;
+      }).join('');
+      // apply existing
+      mapGrid.querySelectorAll('select').forEach(sel=>{
+        const i = Number(sel.getAttribute('data-i'));
+        sel.value = S.map[i] ?? '';
+        sel.addEventListener('change', e=>{ S.map[i] = e.target.value; updateButtons(); });
+      });
+
+      // Save/Load mapping preset handlers
+      el('save-mapping-btn').onclick = function() {
+        if (!S.headers.length || !S.columns.length) { setStatus('err', 'Analyze first to build mapping.'); return; }
+        const key = mappingPresetKey();
+        const preset = { headers: S.headers, map: S.map, columns: S.columns.map(c=>({id:c.id,title:c.title,type:c.type})) };
+        localStorage.setItem(key, JSON.stringify(preset));
+        setStatus('ok', 'Mapping preset saved.');
+      };
+      el('load-mapping-btn').onclick = function() {
+        const key = mappingPresetKey();
+        const preset = localStorage.getItem(key);
+        if (!preset) { setStatus('err', 'No mapping preset found for this sheet and header set.'); return; }
+        try {
+          const data = JSON.parse(preset);
+          if (JSON.stringify(data.headers) !== JSON.stringify(S.headers)) {
+            setStatus('err', 'Preset headers do not match current Excel headers.');
+            return;
+          }
+          S.map = data.map;
+          renderMapping();
+          setStatus('ok', 'Mapping preset loaded.');
+        } catch (e) {
+          setStatus('err', 'Failed to load mapping preset.');
+        }
+      };
+      function mappingPresetKey() {
+        return 'smartsheet-mapping-' + (sheetIdInput.value||'') + '-' + hashHeaders(S.headers);
+      }
+      function hashHeaders(headers) {
+        return btoa(unescape(encodeURIComponent(headers.join('|'))));
+      }
+    }
+
+    // === Validation (dry‑run) ===
+    validateBtn.addEventListener('click', ()=>{
+      clearStatus();
+      const { prepped, issues } = prepareRows(true);
+      const msg = issues.length===0
+        ? `Validation passed ✅ — ${prepped.length} rows would be uploaded.`
+        : `Validation found ${issues.length} issue(s). First few: \n- ${issues.slice(0,5).join('\n- ')}`;
+      setStatus(issues.length===0?'ok':'err', msg);
+    });
+
+    // === Upload (chunked) ===
+    uploadBtn.addEventListener('click', async ()=>{
+      clearStatus();
+      try{
+        const { prepped, issues } = prepareRows(false);
+        if(prepped.length===0) throw new Error('No rows to upload after filtering.');
+        if(issues.length>0) setStatus('err', `Heads‑up: ${issues.length} conversion warning(s). Proceeding anyway. Example: ${issues[0]}`);
+        const CHUNK=400; // Smartsheet limit is 500 rows/request; stay conservative
+        let uploaded=0; prog(0, prepped.length);
+        for(let i=0;i<prepped.length;i+=CHUNK){
+          const slice = prepped.slice(i,i+CHUNK);
+          await addRows(slice);
+          uploaded += slice.length; prog(uploaded, prepped.length);
+        }
+        setStatus('ok', `Successfully uploaded ${uploaded} row(s) to Smartsheet.`);
+      }catch(err){ setStatus('err', extractErr(err)); }
+    });
+
+    // === Helpers ===
+    function esc(s){ return String(s).replace(/[&<>\"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
+    function prog(done,total){ const pct = Math.round(100*done/total); progbar.style.width=pct+'%'; progtext.textContent = done+" / "+total+" ("+pct+"%)"; }
+
+    function trimVal(v){ return (typeof v === 'string') ? v.trim() : v; }
+
+    function isBlankRow(arr){ return arr.every(x => x==null || String(x).trim()===''); }
+
+    function prepareRows(dryRun){
+      const issues=[];
+      const mapped = Object.entries(S.map).filter(([i,id])=>id);
+      const colById = Object.fromEntries(S.columns.map(c=>[String(c.id), c]));
+      const rows=[];
+      for(let r=0; r<S.rows.length; r++){
+        const raw = S.rows[r] || [];
+        if(skipBlankRowsChk.checked && isBlankRow(raw)) continue;
+        const cells=[];
+        for(const [idxStr, colId] of mapped){
+          const idx = Number(idxStr);
+          let v = raw[idx];
+          if(v==null) continue;
+          if(trimValuesChk.checked) v = trimVal(v);
+          const column = colById[colId];
+          try{
+            const coerced = coerceForColumn(v, column);
+            if(coerced && coerced.objectValue!==undefined){
+              cells.push({ columnId:Number(colId), objectValue:coerced.objectValue, strict:false });
+            } else if(coerced && coerced.value!==undefined){
+              cells.push({ columnId:Number(colId), value:coerced.value, strict:false });
+            }
+          }catch(e){ issues.push(`Row ${r+1}, column “${column.title}”: ${e.message}`); }
+        }
+        if(cells.length>0) rows.push({ toBottom:true, cells });
+      }
+      return { prepped: rows, issues };
+    }
+
+    function coerceForColumn(v, column){
+      const t = column.type;
+      if(v==='' || v==null) return { value:null };
+      // Always accept plain value and let strict:false allow parsing when possible
+      switch(t){
+        case 'DATE': {
+          // Accept many inputs; normalize to YYYY-MM-DD
+          const d = new Date(v);
+          if(isNaN(d.getTime())) throw new Error(`Invalid date “${v}”`);
+          const s = d.toISOString().slice(0,10);
+          return { value:s };
+        }
+        case 'DATETIME': {
+          const d = new Date(v);
+          if(isNaN(d.getTime())) throw new Error(`Invalid datetime “${v}”`);
+          return { objectValue: { objectType:'DATETIME', value: d.toISOString() } };
+        }
+        case 'CHECKBOX': {
+          const truthy = ['true','yes','y','1','x','✓','checked'];
+          const falsy  = ['false','no','n','0','', null, undefined];
+          const s = String(v).trim().toLowerCase();
+          if(truthy.includes(s)) return { value: true };
+          if(falsy.includes(s))  return { value: false };
+          throw new Error(`Checkbox expects true/false; got “${v}”`);
+        }
+        case 'CONTACT_LIST': {
+          // Accept "Name <email>" or plain email or "Name"
+          const m = String(v).match(/^\s*([^<]+)?\s*<([^>]+)>\s*$/);
+          if(m){ return { objectValue: { objectType:'CONTACT', name:m[1]?.trim()||undefined, email:m[2].trim() } }; }
+          if(String(v).includes('@')) return { objectValue: { objectType:'CONTACT', email:String(v).trim() } };
+          // name only
+          return { objectValue: { objectType:'CONTACT', name:String(v).trim() } };
+        }
+        case 'PICKLIST': {
+          // Let Smartsheet validate value is in allowed values when strict=false
+          return { value: String(v) };
+        }
+        case 'MULTI_PICKLIST': {
+          const parts = String(v).split(/[,;\n]/).map(s=>s.trim()).filter(Boolean);
+          return { objectValue: { objectType:'MULTI_PICKLIST', values: parts } };
+        }
+        case 'TEXT_NUMBER': {
+          // If looks like a number, pass number; else pass string
+          const num = Number(String(v).replace(/,/g,''));
+          if(!Number.isNaN(num) && String(v).match(/^\s*-?\d{1,3}(,?\d{3})*(\.\d+)?\s*$/) || String(v).match(/^\s*-?\d*(\.\d+)?\s*$/)){
+            return { value: num };
+          }
+          return { value: String(v) };
+        }
+        default:
+          return { value: v };
+      }
+    }
+
+    async function getSheetMeta(){
+      const res = await fetch(`https://api.smartsheet.com/2.0/sheets/${encodeURIComponent(sheetIdInput.value)}` ,{
+        headers:{ 'Authorization':`Bearer ${apiTokenInput.value}`, 'Accept':'application/json' }
+      });
+      if(!res.ok){ throw await httpErr(res,'Failed to load sheet', res); }
+      return res.json();
+    }
+
+    async function addRows(rows){
+      // Backoff wrapper in case of 429 throttling
+      let attempt=0;
+      while(true){
+        const res = await fetch(`https://api.smartsheet.com/2.0/sheets/${encodeURIComponent(sheetIdInput.value)}/rows`,{
+          method:'POST',
+          headers:{ 'Authorization':`Bearer ${apiTokenInput.value}`, 'Content-Type':'application/json', 'Accept':'application/json' },
+          body: JSON.stringify(rows)
+        });
+        if(res.ok) return res.json();
+        if(res.status===429 && attempt<5){
+          setStatus('err', 'Rate limit hit (429). Retrying...');
+          const retryMs = Math.min(15000, 1000 * Math.pow(2,attempt));
+          await new Promise(r=>setTimeout(r,retryMs)); attempt++; continue;
+        }
+        throw await httpErr(res,'Failed to add rows', res);
+      }
+    }
+
+    async function httpErr(res, prefix){
+      let detail='';
+      try{ detail = await res.text(); }catch{ /* ignore */ }
+      let userMsg = '';
+      switch(res.status) {
+        case 400:
+          userMsg = 'Bad request. Please check your data and mapping.'; break;
+        case 401:
+          userMsg = 'Unauthorized. Your API token is invalid or expired.'; break;
+        case 403:
+          userMsg = 'Forbidden. You do not have access to this sheet.'; break;
+        case 404:
+          userMsg = 'Sheet not found. Please check the Sheet ID.'; break;
+        case 413:
+          userMsg = 'Request too large. Try uploading fewer rows at a time.'; break;
+        case 429:
+          userMsg = 'Rate limit exceeded. Please wait and try again.'; break;
+        case 503:
+          userMsg = 'Smartsheet service unavailable. Try again later.'; break;
+        default:
+          userMsg = `${prefix}: ${res.status} ${res.statusText}`;
+      }
+      if(detail && detail.length < 500) userMsg += `\nDetails: ${detail}`;
+      return new Error(userMsg);
+    }
+
+    function extractErr(err){ return err?.message || String(err); }
+  </script>
+</body>
+</html>
